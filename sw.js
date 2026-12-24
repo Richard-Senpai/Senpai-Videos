@@ -1,11 +1,11 @@
-const CACHE_NAME = 'senpai-videos-shell-v3';
+const CACHE_NAME = 'senpai-videos-shell-v4';
 
 const APP_SHELL_ASSETS = [
   './',
   './index.html',
   './styles.css',
   './storage.js',
-  './generator.js',
+  './api.js',
   './app.js',
   './manifest.json',
   './icons/icon.svg',

@@ -73,6 +73,22 @@
 
           <button
             type="button"
+            class="icon-btn settings-btn"
+            id="backend-settings-btn"
+            aria-label="Backend settings"
+            aria-expanded="false"
+            aria-controls="backend-settings-panel"
+            title="Colab backend settings"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            <span class="settings-dot" id="backend-status-dot" aria-hidden="true"></span>
+          </button>
+
+          <button
+            type="button"
             class="icon-btn"
             id="theme-toggle-btn"
             aria-label="Toggle color theme"
@@ -89,6 +105,61 @@
         </div>
       </header>
 
+      <!-- Collapsible Wan 2.1 Colab Backend Settings Panel -->
+      <section
+        class="settings-panel"
+        id="backend-settings-panel"
+        aria-labelledby="backend-settings-title"
+        hidden
+      >
+        <form class="settings-card" id="backend-settings-form" novalidate>
+          <div class="settings-header">
+            <h2 class="section-title" id="backend-settings-title">Colab Backend</h2>
+            <span class="settings-status" id="backend-status-text" role="status" aria-live="polite">
+              Not configured
+            </span>
+          </div>
+
+          <div class="settings-fields">
+            <div class="settings-field">
+              <label class="settings-label" for="backend-url-input">Backend URL</label>
+              <input
+                type="url"
+                id="backend-url-input"
+                name="backendUrl"
+                class="settings-input"
+                placeholder="https://xxxx.trycloudflare.com"
+                autocomplete="url"
+                spellcheck="false"
+                inputmode="url"
+              />
+            </div>
+
+            <div class="settings-field">
+              <label class="settings-label" for="backend-key-input">API Key</label>
+              <input
+                type="password"
+                id="backend-key-input"
+                name="apiKey"
+                class="settings-input"
+                placeholder="X-API-Key secret"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+          </div>
+
+          <div class="settings-actions">
+            <button type="submit" class="btn-primary-soft settings-save-btn" id="backend-save-test-btn">
+              Save &amp; Test
+            </button>
+            <button type="button" class="btn-secondary settings-close-btn" id="backend-close-btn">
+              Close
+            </button>
+          </div>
+        </form>
+      </section>
+
       <main id="top">
         <div class="workspace">
           <!-- Prompt Composer -->
@@ -98,7 +169,7 @@
                 Create a short video.
               </h1>
               <p class="composer-subtitle">
-                Write a brief visual prompt. Clips render locally and save directly to your browser.
+                Write a detailed visual prompt. Clips generate on your Colab backend and save directly to local browser history.
               </p>
             </div>
 
@@ -106,7 +177,7 @@
               <div class="prompt-field">
                 <div class="prompt-label-row">
                   <label class="prompt-label" for="prompt-input">Prompt</label>
-                  <span class="char-count" id="char-count" aria-live="polite">0 / 280</span>
+                  <span class="char-count" id="char-count" aria-live="polite">0 / 1000</span>
                 </div>
 
                 <textarea
@@ -114,7 +185,7 @@
                   name="prompt"
                   class="prompt-textarea"
                   rows="3"
-                  maxlength="280"
+                  maxlength="1000"
                   placeholder="Describe a scene, atmosphere, or motion — e.g. Golden sunset shimmering across a quiet ocean..."
                   required
                 ></textarea>
@@ -150,7 +221,7 @@
                   <div class="segmented" role="group" aria-labelledby="duration-label">
                     <button type="button" class="segmented-btn" id="duration-3" data-duration="3" aria-pressed="false">3s</button>
                     <button type="button" class="segmented-btn" id="duration-4" data-duration="4" aria-pressed="true">4s</button>
-                    <button type="button" class="segmented-btn" id="duration-6" data-duration="6" aria-pressed="false">6s</button>
+                    <button type="button" class="segmented-btn" id="duration-5" data-duration="5" aria-pressed="false">5s</button>
                   </div>
                 </div>
               </div>
@@ -200,18 +271,19 @@
                   </p>
                 </div>
 
-                <!-- Live rendering canvas -->
+                <!-- Remote generation progress stage -->
                 <div class="stage-rendering" id="stage-rendering" hidden>
-                  <canvas class="render-preview-canvas" id="render-preview-canvas" aria-label="Live video rendering preview"></canvas>
+                  <div class="viewfinder-corners viewfinder-corners-dark" aria-hidden="true"></div>
+                  <div class="render-ambient" aria-hidden="true"></div>
                   <div class="render-hud">
                     <div class="render-hud-row">
                       <span class="render-status-label">
                         <span class="tally-dot" aria-hidden="true"></span>
-                        <span id="render-status-text">Rendering clip</span>
+                        <span id="render-status-text">Queued…</span>
                       </span>
-                      <span id="render-percent">0%</span>
+                      <span id="render-percent">0:00</span>
                     </div>
-                    <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="render-progressbar">
+                    <div class="progress-track is-indeterminate" role="progressbar" aria-label="Video generation progress" id="render-progressbar">
                       <div class="progress-fill" id="render-progress-fill"></div>
                     </div>
                   </div>

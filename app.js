@@ -1,25 +1,47 @@
 import {
+  DURATION_TO_FRAMES,
+  buildDownloadFilename,
+  checkHealth,
   clearAllVideos,
   deleteVideoRecord,
+  generateRemoteVideo,
+  getBackendConfig,
   getDraftPrompt,
   getHistoryMetadata,
   getPreferences,
   getTotalStorageBytes,
   getVideoBlob,
+  normalizeBaseUrl,
+  saveBackendConfig,
   saveDraftPrompt,
   savePreferences,
   saveVideoRecord
-} from './storage.js';
-import {
-  buildDownloadFilename,
-  generateVideoFromPrompt
-} from './generator.js';
+} from './api.js';
+
+const MAX_PROMPT_LENGTH = 1000;
+
+const STATUS_LABELS = Object.freeze({
+  queued: 'Queued…',
+  waiting_for_gpu: 'Waiting for GPU…',
+  running: 'Generating on Colab…',
+  downloading: 'Downloading clip…'
+});
 
 const els = {
   installBtn: document.getElementById('install-pwa-btn'),
+  backendSettingsBtn: document.getElementById('backend-settings-btn'),
+  backendStatusDot: document.getElementById('backend-status-dot'),
   themeToggleBtn: document.getElementById('theme-toggle-btn'),
   themeIconSun: document.getElementById('theme-icon-sun'),
   themeIconMoon: document.getElementById('theme-icon-moon'),
+
+  backendSettingsPanel: document.getElementById('backend-settings-panel'),
+  backendSettingsForm: document.getElementById('backend-settings-form'),
+  backendUrlInput: document.getElementById('backend-url-input'),
+  backendKeyInput: document.getElementById('backend-key-input'),
+  backendSaveTestBtn: document.getElementById('backend-save-test-btn'),
+  backendCloseBtn: document.getElementById('backend-close-btn'),
+  backendStatusText: document.getElementById('backend-status-text'),
 
   form: document.getElementById('prompt-form'),
   promptInput: document.getElementById('prompt-input'),
@@ -39,7 +61,6 @@ const els = {
   stageViewport: document.getElementById('stage-viewport'),
   stageEmpty: document.getElementById('stage-empty'),
   stageRendering: document.getElementById('stage-rendering'),
-  renderPreviewCanvas: document.getElementById('render-preview-canvas'),
   renderStatusText: document.getElementById('render-status-text'),
   renderPercent: document.getElementById('render-percent'),
   renderProgressbar: document.getElementById('render-progressbar'),
@@ -69,6 +90,9 @@ const state = {
   duration: 4,
   theme: 'auto',
   isGenerating: false,
+  currentStageStatus: 'queued',
+  generationStartedAt: 0,
+  elapsedTimer: null,
   abortController: null,
   deferredInstallPrompt: null,
   clearConfirmTimer: null,
@@ -86,7 +110,7 @@ function formatBytes(bytes) {
 }
 
 function formatDuration(sec) {
-  const s = Math.round(Number(sec) || 0);
+  const s = Math.max(0, Math.round(Number(sec) || 0));
   const mins = Math.floor(s / 60);
   const rem = s % 60;
   return `${mins}:${String(rem).padStart(2, '0')}`;
@@ -109,7 +133,7 @@ function showToast(message) {
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => {
     els.toast.classList.remove('is-visible');
-  }, 2600);
+  }, 3000);
 }
 
 function setHint(message, isError = false) {
@@ -123,7 +147,7 @@ function setHint(message, isError = false) {
 }
 
 /* ==========================================================================
-   Theme & PWA Setup
+   Theme, Backend Settings & PWA Setup
    ========================================================================== */
 
 function getEffectiveTheme() {
@@ -150,6 +174,78 @@ function applyTheme(themePref) {
     'aria-label',
     effective === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'
   );
+}
+
+function setSettingsOpen(isOpen) {
+  els.backendSettingsPanel.hidden = !isOpen;
+  els.backendSettingsBtn.setAttribute('aria-expanded', String(isOpen));
+}
+
+function setBackendStatus(text, statusState = 'idle') {
+  els.backendStatusText.textContent = text;
+  if (statusState === 'ok' || statusState === 'error') {
+    els.backendStatusText.dataset.state = statusState;
+    els.backendStatusDot.dataset.state = statusState;
+  } else {
+    delete els.backendStatusText.dataset.state;
+    delete els.backendStatusDot.dataset.state;
+  }
+}
+
+function loadBackendSettingsUi() {
+  const { baseUrl, apiKey } = getBackendConfig();
+  els.backendUrlInput.value = baseUrl;
+  els.backendKeyInput.value = apiKey;
+
+  if (baseUrl && apiKey) {
+    setBackendStatus('Configured — click Save & Test', 'idle');
+  } else if (baseUrl) {
+    setBackendStatus('API key missing', 'idle');
+  } else {
+    setBackendStatus('Not configured', 'idle');
+  }
+}
+
+async function handleSaveAndTestBackend(event) {
+  event.preventDefault();
+
+  const normalizedUrl = normalizeBaseUrl(els.backendUrlInput.value);
+  const apiKey = els.backendKeyInput.value.trim();
+
+  els.backendUrlInput.value = normalizedUrl;
+  saveBackendConfig({ baseUrl: normalizedUrl, apiKey });
+
+  if (!normalizedUrl) {
+    setBackendStatus('Enter a backend URL', 'error');
+    showToast('Please enter your Cloudflare tunnel URL');
+    els.backendUrlInput.focus();
+    return;
+  }
+
+  els.backendSaveTestBtn.disabled = true;
+  els.backendSaveTestBtn.textContent = 'Testing…';
+  setBackendStatus('Checking /health…', 'idle');
+
+  try {
+    const health = await checkHealth(normalizedUrl);
+    const count = health.queued_or_running;
+    const queueLabel = count === 0 ? 'idle (0 active)' : `${count} queued/running`;
+
+    if (!apiKey) {
+      setBackendStatus(`Reachable · ${queueLabel} (API key missing)`, 'ok');
+      showToast('Backend reachable — add API key to generate');
+    } else {
+      setBackendStatus(`Connected · ${queueLabel}`, 'ok');
+      showToast(`Connected to Colab backend (${queueLabel})`);
+    }
+  } catch (err) {
+    const message = err?.message || 'Could not reach backend.';
+    setBackendStatus(message, 'error');
+    showToast(message);
+  } finally {
+    els.backendSaveTestBtn.disabled = false;
+    els.backendSaveTestBtn.textContent = 'Save & Test';
+  }
 }
 
 function initPwa() {
@@ -185,31 +281,70 @@ function initPwa() {
 }
 
 /* ==========================================================================
-   Composer Controls
+   Composer Controls & Remote Progress HUD
    ========================================================================== */
 
 function updateCharCount() {
+  const maxLen = Number(els.promptInput.maxLength) || MAX_PROMPT_LENGTH;
   const len = els.promptInput.value.length;
-  els.charCount.textContent = `${len} / 280`;
+  els.charCount.textContent = `${len} / ${maxLen}`;
 }
 
 function setAspect(aspect) {
-  state.aspect = aspect;
+  const valid = ['16:9', '9:16', '1:1'].includes(aspect) ? aspect : '16:9';
+  state.aspect = valid;
   els.aspectButtons.forEach((btn) => {
-    btn.setAttribute('aria-pressed', String(btn.dataset.aspect === aspect));
+    btn.setAttribute('aria-pressed', String(btn.dataset.aspect === valid));
   });
   if (!state.activeId && !state.isGenerating) {
-    els.stageViewport.dataset.aspect = aspect;
+    els.stageViewport.dataset.aspect = valid;
   }
-  savePreferences({ aspect });
+  savePreferences({ aspect: valid });
 }
 
 function setDuration(duration) {
-  state.duration = Number(duration) || 4;
+  const num = Number(duration);
+  const clamped = DURATION_TO_FRAMES[num] ? num : num >= 5 ? 5 : 4;
+  state.duration = clamped;
   els.durationButtons.forEach((btn) => {
-    btn.setAttribute('aria-pressed', String(Number(btn.dataset.duration) === state.duration));
+    btn.setAttribute('aria-pressed', String(Number(btn.dataset.duration) === clamped));
   });
-  savePreferences({ duration: state.duration });
+  savePreferences({ duration: clamped });
+}
+
+function getElapsedFormatted() {
+  if (!state.generationStartedAt) return '0:00';
+  const elapsedSec = Math.floor((Date.now() - state.generationStartedAt) / 1000);
+  return formatDuration(elapsedSec);
+}
+
+function refreshGenerationHud() {
+  const label = STATUS_LABELS[state.currentStageStatus] || 'Generating on Colab…';
+  const elapsed = getElapsedFormatted();
+  els.renderStatusText.textContent = label;
+  els.renderPercent.textContent = elapsed;
+  els.generateBtnLabel.textContent = `${label} ${elapsed}`;
+  els.stageStatusMeta.textContent = label.replace(/…$/, '');
+}
+
+function startElapsedTimer() {
+  stopElapsedTimer();
+  state.generationStartedAt = Date.now();
+  refreshGenerationHud();
+  state.elapsedTimer = setInterval(refreshGenerationHud, 1000);
+}
+
+function stopElapsedTimer() {
+  if (state.elapsedTimer) {
+    clearInterval(state.elapsedTimer);
+    state.elapsedTimer = null;
+  }
+  state.generationStartedAt = 0;
+}
+
+function setGenerationStatus(statusKey) {
+  state.currentStageStatus = statusKey || 'queued';
+  refreshGenerationHud();
 }
 
 function setGeneratingUi(active) {
@@ -230,27 +365,20 @@ function setGeneratingUi(active) {
   });
 
   if (active) {
-    els.generateBtnLabel.textContent = 'Generating… 0%';
-    els.stageStatusMeta.textContent = 'Rendering';
+    state.currentStageStatus = 'queued';
     els.stageEmpty.hidden = true;
     els.activeVideo.hidden = true;
     els.stageDetails.hidden = true;
     els.stageRendering.hidden = false;
     els.stageViewport.dataset.aspect = state.aspect;
-    updateRenderProgress(0);
+    els.renderProgressbar.classList.add('is-indeterminate');
+    els.renderProgressFill.style.width = '';
+    startElapsedTimer();
   } else {
+    stopElapsedTimer();
     els.generateBtnLabel.textContent = 'Generate video';
     els.stageRendering.hidden = true;
   }
-}
-
-function updateRenderProgress(ratio) {
-  const pct = Math.min(100, Math.max(0, Math.round(ratio * 100)));
-  els.generateBtnLabel.textContent = `Generating… ${pct}%`;
-  els.renderPercent.textContent = `${pct}%`;
-  els.renderProgressFill.style.width = `${pct}%`;
-  els.renderProgressbar.setAttribute('aria-valuenow', String(pct));
-  els.renderStatusText.textContent = pct >= 98 ? 'Finalizing video' : 'Rendering frames';
 }
 
 /* ==========================================================================
@@ -313,16 +441,20 @@ async function selectVideo(id, { autoplay = false, scrollIntoView = false } = {}
     });
   }
 
-  const formatLabel = (record.mimeType || 'video/webm').includes('mp4') ? 'MP4' : 'WebM';
+  const formatLabel = (record.mimeType || 'video/mp4').includes('webm') ? 'WebM' : 'MP4';
+  const durationLabel = record.num_frames
+    ? `${record.duration}s (${record.num_frames}f)`
+    : `${record.duration}s`;
+
   els.activeVideoPrompt.textContent = record.prompt;
   els.activeVideoMeta.innerHTML = '';
 
   const metaParts = [
     record.aspect,
-    `${record.duration}s`,
+    durationLabel,
     formatBytes(record.size),
     formatLabel,
-    record.themeName
+    record.seed !== null && record.seed !== undefined ? `Seed ${record.seed}` : record.themeName
   ].filter(Boolean);
 
   metaParts.forEach((part, index) => {
@@ -337,7 +469,8 @@ async function selectVideo(id, { autoplay = false, scrollIntoView = false } = {}
     els.activeVideoMeta.appendChild(span);
   });
 
-  els.stageStatusMeta.textContent = `${record.width}×${record.height}`;
+  els.stageStatusMeta.textContent =
+    record.width && record.height ? `${record.width}×${record.height}` : record.aspect || 'Ready';
   renderHistory();
 
   if (scrollIntoView) {
@@ -358,7 +491,7 @@ async function downloadVideoById(id) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = buildDownloadFilename(record.prompt, record.mimeType);
+  link.download = buildDownloadFilename(record.prompt, record.mimeType || 'video/mp4');
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -448,7 +581,9 @@ function renderHistory() {
 
     const meta = document.createElement('div');
     meta.className = 'history-meta';
-    meta.textContent = `${item.aspect} · ${formatBytes(item.size)} · ${formatRelativeTime(item.createdAt)}`;
+    const seedPart =
+      item.seed !== null && item.seed !== undefined ? ` · Seed ${item.seed}` : '';
+    meta.textContent = `${item.aspect} · ${formatBytes(item.size)}${seedPart} · ${formatRelativeTime(item.createdAt)}`;
 
     const actions = document.createElement('div');
     actions.className = 'history-item-actions';
@@ -490,8 +625,16 @@ function renderHistory() {
 }
 
 /* ==========================================================================
-   Generation Flow
+   Remote Wan 2.1 Generation Flow
    ========================================================================== */
+
+async function restorePreviousStage() {
+  if (state.activeId) {
+    await selectVideo(state.activeId);
+  } else {
+    showEmptyStage();
+  }
+}
 
 async function handleGenerate(event) {
   event.preventDefault();
@@ -504,33 +647,53 @@ async function handleGenerate(event) {
     return;
   }
 
-  setHint('Rendering locally in your browser…');
+  const { baseUrl, apiKey } = getBackendConfig();
+  if (!baseUrl || !apiKey) {
+    setSettingsOpen(true);
+    setBackendStatus(
+      !baseUrl ? 'Enter your Colab tunnel URL' : 'Enter your X-API-Key',
+      'error'
+    );
+    setHint('Configure your Colab backend URL and API key in Settings.', true);
+    showToast('Set your Colab backend URL and API key first');
+    (!baseUrl ? els.backendUrlInput : els.backendKeyInput).focus();
+    return;
+  }
+
+  setHint('Submitting job to Wan 2.1 on Colab…');
   setGeneratingUi(true);
 
   const controller = new AbortController();
   state.abortController = controller;
 
   try {
-    const result = await generateVideoFromPrompt({
+    const result = await generateRemoteVideo({
       prompt,
       aspect: state.aspect,
       duration: state.duration,
-      previewCanvas: els.renderPreviewCanvas,
-      onProgress: updateRenderProgress,
+      baseUrl,
+      apiKey,
+      onStatus: (statusPayload) => {
+        const statusKey = statusPayload?.status || 'queued';
+        setGenerationStatus(statusKey);
+        const statusLabel = STATUS_LABELS[statusKey] || 'Generating on Colab…';
+        setHint(`${statusLabel} Polling every 5s.`);
+      },
       signal: controller.signal
     });
 
-    const id = `vid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const id = result.jobId || `vid_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
     const metadata = {
       id,
       prompt,
       aspect: result.aspect,
       duration: result.duration,
+      num_frames: result.num_frames,
       width: result.width,
       height: result.height,
+      seed: result.seed,
       mimeType: result.mimeType,
       size: result.blob.size,
-      themeName: result.themeName,
       thumbnailDataUrl: result.thumbnailDataUrl,
       createdAt: Date.now()
     };
@@ -538,6 +701,7 @@ async function handleGenerate(event) {
     state.history = await saveVideoRecord(metadata, result.blob);
     saveDraftPrompt('');
     setGeneratingUi(false);
+    setBackendStatus('Connected', 'ok');
     setHint('Saved locally on this device.');
 
     await selectVideo(id, { autoplay: true, scrollIntoView: false });
@@ -547,20 +711,24 @@ async function handleGenerate(event) {
 
     if (err && err.name === 'AbortError') {
       setHint('Generation cancelled.');
-      if (state.activeId) {
-        await selectVideo(state.activeId);
-      } else {
-        showEmptyStage();
-      }
+      showToast('Generation cancelled');
+      await restorePreviousStage();
       return;
     }
 
-    setHint(err?.message || 'Unable to generate video in this browser.', true);
-    if (state.activeId) {
-      await selectVideo(state.activeId);
-    } else {
-      showEmptyStage();
+    const message = err?.message || 'Unable to generate video from backend.';
+    setHint(message, true);
+    showToast(message);
+
+    if (err?.code === 'UNAUTHORIZED') {
+      setBackendStatus('Unauthorized (401) — check API key', 'error');
+      setSettingsOpen(true);
+      els.backendKeyInput.focus();
+    } else if (err?.code === 'NETWORK') {
+      setBackendStatus('Tunnel offline or unreachable', 'error');
     }
+
+    await restorePreviousStage();
   } finally {
     state.abortController = null;
   }
@@ -571,6 +739,20 @@ async function handleGenerate(event) {
    ========================================================================== */
 
 function bindEvents() {
+  els.backendSettingsBtn.addEventListener('click', () => {
+    const isCurrentlyHidden = els.backendSettingsPanel.hidden;
+    setSettingsOpen(isCurrentlyHidden);
+    if (isCurrentlyHidden) {
+      els.backendUrlInput.focus();
+    }
+  });
+
+  els.backendCloseBtn.addEventListener('click', () => {
+    setSettingsOpen(false);
+  });
+
+  els.backendSettingsForm.addEventListener('submit', handleSaveAndTestBackend);
+
   els.themeToggleBtn.addEventListener('click', () => {
     const next = getEffectiveTheme() === 'dark' ? 'light' : 'dark';
     applyTheme(next);
@@ -665,6 +847,7 @@ function bindEvents() {
 async function init() {
   initPwa();
   bindEvents();
+  loadBackendSettingsUi();
 
   const prefs = getPreferences();
   applyTheme(prefs.theme || 'auto');
