@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>Senpai Videos — Minimalist Video Studio</title>
+    <meta
+      name="description"
+      content="A clean, mobile-first progressive web app for turning text prompts into short videos, viewing your local history, and downloading files directly."
+    />
+    <meta
+      name="theme-color"
+      content="#F8F7F4"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#161514"
+      media="(prefers-color-scheme: dark)"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <meta name="apple-mobile-web-app-title" content="Senpai Videos" />
+
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <a href="#top" class="brand" id="brand-link" aria-label="Senpai Videos home">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <polygon points="8,5.5 19,12 8,18.5" />
+            </svg>
+          </span>
+          <span class="brand-name">Senpai Videos</span>
+        </a>
+
+        <div class="header-actions">
+          <button
+            type="button"
+            class="icon-btn install-btn"
+            id="install-pwa-btn"
+            hidden
+            aria-label="Install Senpai Videos app"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12" />
+              <path d="m7 11 5 5 5-5" />
+              <path d="M5 20h14" />
+            </svg>
+            <span>Install</span>
+          </button>
+
+          <button
+            type="button"
+            class="icon-btn"
+            id="theme-toggle-btn"
+            aria-label="Toggle color theme"
+            title="Switch light or dark theme"
+          >
+            <svg id="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" hidden aria-hidden="true">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+            <svg id="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z" />
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <main id="top">
+        <div class="workspace">
+          <!-- Prompt Composer -->
+          <section class="composer-section" aria-labelledby="composer-title">
+            <div class="composer-heading">
+              <h1 class="composer-title" id="composer-title">
+                Create a short video.
+              </h1>
+              <p class="composer-subtitle">
+                Write a brief visual prompt. Clips render locally and save directly to your browser.
+              </p>
+            </div>
+
+            <form class="composer-card" id="prompt-form" novalidate>
+              <div class="prompt-field">
+                <div class="prompt-label-row">
+                  <label class="prompt-label" for="prompt-input">Prompt</label>
+                  <span class="char-count" id="char-count" aria-live="polite">0 / 280</span>
+                </div>
+
+                <textarea
+                  id="prompt-input"
+                  name="prompt"
+                  class="prompt-textarea"
+                  rows="3"
+                  maxlength="280"
+                  placeholder="Describe a scene, atmosphere, or motion — e.g. Golden sunset shimmering across a quiet ocean..."
+                  required
+                ></textarea>
+
+                <div class="prompt-suggestions" aria-label="Sample prompts">
+                  <button type="button" class="suggestion-chip" data-prompt="Golden sunset shimmering slowly over a calm ocean horizon">
+                    Golden ocean
+                  </button>
+                  <button type="button" class="suggestion-chip" data-prompt="Midnight rain sliding down a warm Tokyo window with soft city bokeh">
+                    Tokyo rain
+                  </button>
+                  <button type="button" class="suggestion-chip" data-prompt="Polar aurora ribbons drifting quietly above an arctic night sky">
+                    Polar aurora
+                  </button>
+                  <button type="button" class="suggestion-chip" data-prompt="Morning mist rolling through a deep alpine pine forest">
+                    Alpine mist
+                  </button>
+                </div>
+              </div>
+
+              <div class="composer-controls">
+                <div class="control-group">
+                  <span class="control-label" id="aspect-label">Frame</span>
+                  <div class="segmented" role="group" aria-labelledby="aspect-label">
+                    <button type="button" class="segmented-btn" id="aspect-16-9" data-aspect="16:9" aria-pressed="true">16:9</button>
+                    <button type="button" class="segmented-btn" id="aspect-9-16" data-aspect="9:16" aria-pressed="false">9:16</button>
+                    <button type="button" class="segmented-btn" id="aspect-1-1" data-aspect="1:1" aria-pressed="false">1:1</button>
+                  </div>
+                </div>
+
+                <div class="control-group">
+                  <span class="control-label" id="duration-label">Length</span>
+                  <div class="segmented" role="group" aria-labelledby="duration-label">
+                    <button type="button" class="segmented-btn" id="duration-3" data-duration="3" aria-pressed="false">3s</button>
+                    <button type="button" class="segmented-btn" id="duration-4" data-duration="4" aria-pressed="true">4s</button>
+                    <button type="button" class="segmented-btn" id="duration-6" data-duration="6" aria-pressed="false">6s</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="composer-actions">
+                <button type="submit" class="generate-btn" id="generate-btn">
+                  <svg id="generate-icon-idle" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="6 4 20 12 6 20 6 4" />
+                  </svg>
+                  <span class="tally-dot" id="generate-tally-dot" hidden aria-hidden="true"></span>
+                  <span id="generate-btn-label">Generate video</span>
+                </button>
+
+                <button type="button" class="cancel-btn" id="cancel-btn" hidden>
+                  Cancel
+                </button>
+              </div>
+
+              <p class="form-hint" id="form-hint" role="status" aria-live="polite">
+                <span>Saved locally on this device.</span>
+                <span>Ctrl + Enter</span>
+              </p>
+            </form>
+          </section>
+
+          <!-- Dedicated Completed Video Display Stage -->
+          <section class="stage-section" id="stage-section" aria-labelledby="stage-title">
+            <div class="section-header">
+              <h2 class="section-title" id="stage-title">Output</h2>
+              <span class="section-meta" id="stage-status-meta">Ready</span>
+            </div>
+
+            <div class="stage-card">
+              <div class="stage-viewport" id="stage-viewport" data-aspect="16:9">
+                <!-- Empty state -->
+                <div class="stage-empty" id="stage-empty">
+                  <div class="viewfinder-corners" aria-hidden="true"></div>
+                  <div class="stage-empty-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                      <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
+                      <polygon points="10 9.5 15.5 12 10 14.5 10 9.5" fill="currentColor" stroke="none" />
+                    </svg>
+                  </div>
+                  <p class="stage-empty-title">No video selected</p>
+                  <p class="stage-empty-text">
+                    Enter a prompt and tap Generate. Your finished clip will play here.
+                  </p>
+                </div>
+
+                <!-- Live rendering canvas -->
+                <div class="stage-rendering" id="stage-rendering" hidden>
+                  <canvas class="render-preview-canvas" id="render-preview-canvas" aria-label="Live video rendering preview"></canvas>
+                  <div class="render-hud">
+                    <div class="render-hud-row">
+                      <span class="render-status-label">
+                        <span class="tally-dot" aria-hidden="true"></span>
+                        <span id="render-status-text">Rendering clip</span>
+                      </span>
+                      <span id="render-percent">0%</span>
+                    </div>
+                    <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="render-progressbar">
+                      <div class="progress-fill" id="render-progress-fill"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Completed video player -->
+                <video
+                  id="active-video"
+                  class="active-video"
+                  controls
+                  playsinline
+                  loop
+                  preload="metadata"
+                  hidden
+                ></video>
+              </div>
+
+              <!-- Completed Video Details & Download Bar -->
+              <div class="stage-details" id="stage-details" hidden>
+                <p class="stage-prompt" id="active-video-prompt"></p>
+                <div class="stage-meta-row" id="active-video-meta"></div>
+
+                <div class="stage-actions">
+                  <button type="button" class="btn-primary-soft" id="download-active-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 3v12" />
+                      <path d="m7 11 5 5 5-5" />
+                      <path d="M5 20h14" />
+                    </svg>
+                    <span>Download video</span>
+                  </button>
+
+                  <button type="button" class="btn-secondary" id="reuse-prompt-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                      <path d="M3 3v5h5" />
+                    </svg>
+                    <span>Reuse prompt</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    class="btn-danger-ghost"
+                    id="delete-active-btn"
+                    aria-label="Delete active video"
+                    title="Delete video"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M3 6h18" />
+                      <path d="M8 6V4h8v2" />
+                      <path d="M19 6l-1 14H6L5 6" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Local Browser History -->
+        <section class="history-section" id="history-section" aria-labelledby="history-title">
+          <div class="section-header">
+            <h2 class="section-title" id="history-title">
+              <span>History</span>
+              <span class="history-count" id="history-count">0</span>
+            </h2>
+
+            <div class="history-header-right">
+              <span class="section-meta" id="storage-usage">0 KB local</span>
+              <button type="button" class="text-action-btn" id="clear-history-btn" hidden>
+                Clear all
+              </button>
+            </div>
+          </div>
+
+          <div class="history-empty" id="history-empty">
+            Your generated videos will be saved here in local browser storage for offline replay and direct download.
+          </div>
+
+          <div class="history-grid" id="history-list" role="list"></div>
+        </section>
+      </main>
+
+      <footer class="app-footer">
+        <span>Senpai Videos · Local-first PWA</span>
+        <span>Stored privately in your browser</span>
+      </footer>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
