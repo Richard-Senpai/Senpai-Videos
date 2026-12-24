@@ -177,7 +177,21 @@
               <div class="prompt-field">
                 <div class="prompt-label-row">
                   <label class="prompt-label" for="prompt-input">Prompt</label>
-                  <span class="char-count" id="char-count" aria-live="polite">0 / 1000</span>
+                  <div class="prompt-label-actions">
+                    <button
+                      type="button"
+                      class="enhance-btn"
+                      id="enhance-btn"
+                      title="Enhance prompt with backend Gemini enhancer"
+                    >
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" />
+                        <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z" />
+                      </svg>
+                      <span id="enhance-btn-label">Enhance</span>
+                    </button>
+                    <span class="char-count" id="char-count" aria-live="polite">0 / 1000</span>
+                  </div>
                 </div>
 
                 <textarea

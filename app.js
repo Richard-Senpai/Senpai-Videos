@@ -4,6 +4,7 @@ import {
   checkHealth,
   clearAllVideos,
   deleteVideoRecord,
+  enhancePrompt,
   generateRemoteVideo,
   getBackendConfig,
   getDraftPrompt,
@@ -45,6 +46,8 @@ const els = {
 
   form: document.getElementById('prompt-form'),
   promptInput: document.getElementById('prompt-input'),
+  enhanceBtn: document.getElementById('enhance-btn'),
+  enhanceBtnLabel: document.getElementById('enhance-btn-label'),
   charCount: document.getElementById('char-count'),
   suggestionChips: document.querySelectorAll('.suggestion-chip'),
   aspectButtons: document.querySelectorAll('[data-aspect]'),
@@ -90,6 +93,7 @@ const state = {
   duration: 4,
   theme: 'auto',
   isGenerating: false,
+  isEnhancing: false,
   currentStageStatus: 'queued',
   generationStartedAt: 0,
   elapsedTimer: null,
@@ -351,6 +355,7 @@ function setGeneratingUi(active) {
   state.isGenerating = active;
   els.generateBtn.disabled = active;
   els.promptInput.disabled = active;
+  els.enhanceBtn.disabled = active || state.isEnhancing;
   els.generateIconIdle.toggleAttribute('hidden', active);
   els.generateTallyDot.hidden = !active;
   els.cancelBtn.hidden = !active;
@@ -379,6 +384,16 @@ function setGeneratingUi(active) {
     els.generateBtnLabel.textContent = 'Generate video';
     els.stageRendering.hidden = true;
   }
+}
+
+function setEnhancingUi(active) {
+  state.isEnhancing = active;
+  els.enhanceBtn.disabled = active || state.isGenerating;
+  els.enhanceBtn.classList.toggle('is-loading', active);
+  els.enhanceBtn.setAttribute('aria-busy', String(active));
+  els.enhanceBtnLabel.textContent = active ? 'Enhancing…' : 'Enhance';
+  els.generateBtn.disabled = active || state.isGenerating;
+  els.promptInput.disabled = active || state.isGenerating;
 }
 
 /* ==========================================================================
@@ -636,9 +651,71 @@ async function restorePreviousStage() {
   }
 }
 
+async function handleEnhancePrompt() {
+  if (state.isEnhancing || state.isGenerating) return;
+
+  const rawPrompt = els.promptInput.value.trim();
+  if (!rawPrompt) {
+    setHint('Enter a prompt before enhancing.', true);
+    showToast('Enter a prompt first');
+    els.promptInput.focus();
+    return;
+  }
+
+  const { baseUrl, apiKey } = getBackendConfig();
+  if (!baseUrl || !apiKey) {
+    setSettingsOpen(true);
+    setBackendStatus(
+      !baseUrl ? 'Enter your Colab tunnel URL' : 'Enter your X-API-Key',
+      'error'
+    );
+    setHint('Configure your Colab backend URL and API key in Settings.', true);
+    showToast('Set your Colab backend URL and API key first');
+    (!baseUrl ? els.backendUrlInput : els.backendKeyInput).focus();
+    return;
+  }
+
+  setHint('Enhancing prompt on Colab…');
+  setEnhancingUi(true);
+
+  try {
+    const enhanced = await enhancePrompt(rawPrompt, { baseUrl, apiKey });
+    const maxLen = Number(els.promptInput.maxLength) || MAX_PROMPT_LENGTH;
+    const trimmed = enhanced.slice(0, maxLen).trim();
+
+    els.promptInput.value = trimmed;
+    updateCharCount();
+    saveDraftPrompt(trimmed);
+    setHint('Prompt enhanced. Ready to generate.');
+    showToast(
+      enhanced.length > maxLen
+        ? `Prompt enhanced (trimmed to ${maxLen} chars)`
+        : 'Prompt enhanced'
+    );
+  } catch (err) {
+    const message = err?.message || 'Unable to enhance prompt.';
+    setHint(message, true);
+    showToast(message);
+
+    if (err?.code === 'UNAUTHORIZED') {
+      setBackendStatus('Unauthorized (401) — check API key', 'error');
+      setSettingsOpen(true);
+      els.backendKeyInput.focus();
+    } else if (err?.code === 'NETWORK') {
+      setBackendStatus('Tunnel offline or unreachable', 'error');
+    }
+  } finally {
+    setEnhancingUi(false);
+    if (!els.backendSettingsPanel.hidden && document.activeElement === els.backendKeyInput) {
+      return;
+    }
+    els.promptInput.focus();
+  }
+}
+
 async function handleGenerate(event) {
   event.preventDefault();
-  if (state.isGenerating) return;
+  if (state.isGenerating || state.isEnhancing) return;
 
   const prompt = els.promptInput.value.trim();
   if (!prompt) {
@@ -772,6 +849,8 @@ function bindEvents() {
       els.form.requestSubmit();
     }
   });
+
+  els.enhanceBtn.addEventListener('click', handleEnhancePrompt);
 
   els.suggestionChips.forEach((chip) => {
     chip.addEventListener('click', () => {

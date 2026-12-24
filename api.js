@@ -520,10 +520,18 @@ export function buildDownloadFilename(prompt, mimeType = 'video/mp4') {
 }
 
 /**
- * Placeholder for future backend Gemini prompt enhancer (POST /enhance).
- * Not wired to UI yet; API key is authenticated solely via X-API-Key to the backend.
+ * Enhances a raw video prompt via the Colab backend (POST /enhance).
+ * Authenticated solely via X-API-Key; Gemini credentials live strictly on the backend.
+ * Returns the enhanced prompt string (data.enhanced_prompt).
  */
 export async function enhancePrompt(rawPrompt, { baseUrl, apiKey, signal } = {}) {
+  const cleanPrompt = String(rawPrompt || '').trim();
+  if (!cleanPrompt) {
+    throw new ApiError('Please enter a prompt to enhance.', {
+      code: 'EMPTY_PROMPT'
+    });
+  }
+
   const config = getBackendConfig();
   const cleanUrl = normalizeBaseUrl(baseUrl || config.baseUrl);
   const cleanKey = String(apiKey || config.apiKey || '').trim();
@@ -541,12 +549,40 @@ export async function enhancePrompt(rawPrompt, { baseUrl, apiKey, signal } = {})
       'Content-Type': 'application/json',
       'X-API-Key': cleanKey
     },
-    body: JSON.stringify({ prompt: String(rawPrompt || '') }),
+    body: JSON.stringify({ prompt: cleanPrompt }),
     signal
   });
 
+  if (response.status === 501) {
+    const detail = await parseErrorDetail(response);
+    throw new ApiError(
+      detail && detail !== 'Not Implemented'
+        ? `Prompt enhancer not enabled on Colab (501): ${detail}`
+        : 'Prompt enhancer is not enabled on your Colab backend (501).',
+      { code: 'NOT_ENABLED', status: 501 }
+    );
+  }
+
   await ensureOk(response);
-  return response.json();
+
+  let data;
+  try {
+    data = await response.json();
+  } catch (err) {
+    throw new ApiError('Backend /enhance returned an invalid JSON response.', {
+      code: 'INVALID_RESPONSE',
+      cause: err
+    });
+  }
+
+  const enhanced = typeof data?.enhanced_prompt === 'string' ? data.enhanced_prompt.trim() : '';
+  if (!enhanced) {
+    throw new ApiError('Backend /enhance did not return an enhanced_prompt.', {
+      code: 'INVALID_RESPONSE'
+    });
+  }
+
+  return enhanced;
 }
 
 // Expose cleanly on window for debugging / non-module consumers
